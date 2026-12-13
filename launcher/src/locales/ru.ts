@@ -1316,5 +1316,6 @@ export default {
   "{0}/{1} Verified": "Проверено {0}/{1}",
   "{0}/{1} runtimes verified": "Проверено компонентов: {0}/{1}",
   "−1 Level": "−1 уровень",
-  "−2 Levels": "−2 уровня"
+  "−2 Levels": "−2 уровня",
+  "Tap Run / Hold Sprint": "Нажатие: бег / Удержание: спринт",
 } satisfies Record<string, string>

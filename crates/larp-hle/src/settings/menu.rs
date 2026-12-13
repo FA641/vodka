@@ -720,7 +720,7 @@ fn control_row_view(r: ControlRow) -> (&'static str, String, &'static str, &'sta
             "Sprint mode",
             mnk::sprint_mode().as_str().to_owned(),
             "now",
-            "Optional Auto-Sprint mode: tap (auto-tap A), holda (hold A), click/hold (LS for Standard FPS).",
+            "Optional Auto-Sprint mode: tap (auto-tap A), holda (hold A), taphold (tap run / hold sprint), click/hold (LS).",
         ),
         ControlRow::KeyboardDriving => (
             "Keyboard driving",

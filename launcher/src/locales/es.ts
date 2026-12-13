@@ -1056,5 +1056,6 @@ export default {
   "{0}/{1} Verified": "{0}/{1} verificados",
   "{0}/{1} runtimes verified": "{0}/{1} componentes verificados",
   "−1 Level": "−1 nivel",
-  "−2 Levels": "−2 niveles"
+  "−2 Levels": "−2 niveles",
+  "Tap Run / Hold Sprint": "Tocar: correr / Mantener: esprintar",
 } satisfies Record<string, string>

@@ -1056,5 +1056,6 @@ export default {
   "{0}/{1} Verified": "{0}/{1} doğrulandı",
   "{0}/{1} runtimes verified": "{0}/{1} bileşen doğrulandı",
   "−1 Level": "−1 seviye",
-  "−2 Levels": "−2 seviye"
+  "−2 Levels": "−2 seviye",
+  "Tap Run / Hold Sprint": "Dokun: Koş / Basılı Tut: Depar",
 } satisfies Record<string, string>

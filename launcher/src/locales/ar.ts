@@ -1056,5 +1056,6 @@ export default {
   "{0}/{1} Verified": "تم التحقق من {0}/{1}",
   "{0}/{1} runtimes verified": "مكونات التشغيل التي تم التحقق منها: {0}/{1}",
   "−1 Level": "خفض مستوى واحد",
-  "−2 Levels": "خفض مستويين"
+  "−2 Levels": "خفض مستويين",
+  "Tap Run / Hold Sprint": "انقر للجري / اضغط مطولاً للعدو",
 } satisfies Record<string, string>

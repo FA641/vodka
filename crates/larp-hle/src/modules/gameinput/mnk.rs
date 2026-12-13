@@ -390,7 +390,7 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "MoveDown", aliases: &[], label: "Back / Brake (LS Down)", about: "Move backward on foot, brake/reverse in vehicles when KeyboardDriving=1.", default_text: "S" },
     ControlMeta { key: "MoveLeft", aliases: &[], label: "Strafe / Steer Left", about: "Left stick left.", default_text: "A" },
     ControlMeta { key: "MoveRight", aliases: &[], label: "Strafe / Steer Right", about: "Left stick right.", default_text: "D" },
-    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-Sprint (Optional)", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
+    ControlMeta { key: "Sprint", aliases: &[], label: "Auto-Sprint (Optional)", about: "Optional dedicated sprint key while moving (uses SprintMode: tap/holda/taphold/click/hold). Default none since A = Shift, Enter.", default_text: "none" },
     ControlMeta { key: "RT", aliases: &[], label: "Shoot / Right Trigger", about: "Hold O for half RT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 9/0 lower/raise. Release O to reset. Free keys only.", default_text: "Mouse1" },
     ControlMeta { key: "LT", aliases: &[], label: "Aim / Left Trigger", about: "Hold U for half LT. Add Alt (RightStickMouse) outside paired prompts or in vehicles. Top-row 7/8 lower/raise. Release U to reset. Free keys only.", default_text: "Mouse2" },
     ControlMeta { key: "A", aliases: &[], label: "Sprint / Confirm (A)", about: "Xbox A button: sprint/run, swim faster, confirm in menus (Shift + Enter by default).", default_text: "Shift, Enter" },
@@ -1494,7 +1494,9 @@ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
         )
     };
     let axis = |idx: usize| -> Vec<u8> { dedup(b.axes[idx].clone()) };
-    let a_keys = if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA) {
+    let a_keys = if !b.sprint.is_empty()
+        && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA | SprintMode::TapHold)
+    {
         let mut combined = b.sprint.clone();
         combined.extend(btn(A));
         dedup(combined)
@@ -2436,6 +2438,9 @@ const SPRINT_CLICK: Duration = Duration::from_millis(120);
 /// `tap`: A pressed this long, then let go this long, over and over.
 const SPRINT_TAP_ON: Duration = Duration::from_millis(70);
 const SPRINT_TAP_OFF: Duration = Duration::from_millis(90);
+/// `taphold`: a press shorter than this toggles run (hold A); holding at least
+/// this long switches to full sprint (auto-tap A) until released.
+const SPRINT_HOLD_THRESHOLD: Duration = Duration::from_millis(220);
 
 /// How the optional dedicated `Sprint` key behaves while moving (`SprintMode` in bindings.ini).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2445,6 +2450,8 @@ pub(crate) enum SprintMode {
     TapA,
     /// A held while moving (GTA Standard layout jog / Hold-to-Sprint).
     HoldA,
+    /// Tap while moving to toggle run (hold A); hold to full sprint (auto-tap A).
+    TapHold,
     /// Left stick clicked once as the player starts moving (Standard FPS preset; crouches on default layout).
     Click,
     /// Left stick held in while moving (Standard FPS preset).
@@ -2452,7 +2459,7 @@ pub(crate) enum SprintMode {
 }
 
 impl SprintMode {
-    pub(crate) const ALL: [Self; 4] = [Self::TapA, Self::HoldA, Self::Click, Self::HoldLs];
+    pub(crate) const ALL: [Self; 5] = [Self::TapA, Self::HoldA, Self::TapHold, Self::Click, Self::HoldLs];
 
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
@@ -2460,6 +2467,7 @@ impl SprintMode {
             Self::HoldLs => "hold",
             Self::TapA => "tap",
             Self::HoldA => "holda",
+            Self::TapHold => "taphold",
         }
     }
 
@@ -2469,6 +2477,7 @@ impl SprintMode {
             "hold" | "holdls" => Self::HoldLs,
             "tap" | "tapa" => Self::TapA,
             "holda" => Self::HoldA,
+            "taphold" | "tap_hold" | "taprun" | "tap_run" => Self::TapHold,
             _ => return None,
         })
     }
@@ -2480,16 +2489,59 @@ impl SprintMode {
 struct Sprint {
     /// Since when sprint has been wanted.
     since: Option<Instant>,
+    /// Start of the current `TapHold` key press while moving.
+    press_start: Option<Instant>,
+    /// Whether the current `TapHold` press crossed into hold-to-sprint.
+    held_sprint: bool,
+    /// Whether `TapHold` run (continuous A) is toggled on while moving.
+    run_toggled: bool,
 }
 
 impl Sprint {
     /// A zero mask can mean either no sprint or the release between two taps.
     fn sample(&mut self, b: &Bindings, held: impl Fn(u8) -> bool, enabled: bool, now: Instant) -> (u32, bool) {
-        let wanted = enabled
-            && b.sprint.iter().copied().any(&held)
-            && b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+        let moving = enabled && b.axes[2..6].iter().any(|vks| vks.iter().copied().any(&held));
+        let key_down = b.sprint.iter().copied().any(&held);
+        if b.sprint_mode == SprintMode::TapHold {
+            self.since = None;
+            return self.step_tap_hold(moving, key_down, now);
+        }
+        self.press_start = None;
+        self.held_sprint = false;
+        self.run_toggled = false;
+        let wanted = moving && key_down;
         let buttons = self.step(wanted, now, b.sprint_mode);
         (buttons, wanted && b.sprint_mode == SprintMode::TapA && buttons == 0)
+    }
+
+    fn step_tap_hold(&mut self, moving: bool, key_down: bool, now: Instant) -> (u32, bool) {
+        if !moving {
+            self.press_start = None;
+            self.held_sprint = false;
+            self.run_toggled = false;
+            return (0, false);
+        }
+        if key_down {
+            let start = *self.press_start.get_or_insert(now);
+            let elapsed = now.duration_since(start);
+            if elapsed >= SPRINT_HOLD_THRESHOLD {
+                self.held_sprint = true;
+                let sprint_t = elapsed - SPRINT_HOLD_THRESHOLD;
+                let period = (SPRINT_TAP_OFF + SPRINT_TAP_ON).as_micros();
+                if sprint_t.as_micros() % period < SPRINT_TAP_OFF.as_micros() {
+                    return (0, true);
+                }
+                return (A, false);
+            }
+            return (A, false);
+        }
+        if self.press_start.take().is_some() {
+            if !self.held_sprint {
+                self.run_toggled = !self.run_toggled;
+            }
+            self.held_sprint = false;
+        }
+        if self.run_toggled { (A, false) } else { (0, false) }
     }
 
     /// The pad buttons sprint presses now.
@@ -2510,7 +2562,7 @@ impl Sprint {
             }
             SprintMode::HoldLs => LEFT_STICK,
             SprintMode::HoldA => A,
-            SprintMode::TapA => {
+            SprintMode::TapA | SprintMode::TapHold => {
                 let period = (SPRINT_TAP_ON + SPRINT_TAP_OFF).as_micros();
                 if t.as_micros() % period < SPRINT_TAP_ON.as_micros() { A } else { 0 }
             }
@@ -3391,6 +3443,7 @@ mod tests {
         for (mode, expected) in [
             ("tap", (0, true)),
             ("holda", (A, false)),
+            ("taphold", (A, false)),
             ("click", (LEFT_STICK, false)),
             ("hold", (LEFT_STICK, false)),
         ] {
@@ -3400,6 +3453,62 @@ mod tests {
             assert_eq!(sprint.sample(&b, held, true, start + SPRINT_TAP_ON), expected);
             assert_eq!(sprint.sample(&b, held, false, start + SPRINT_TAP_ON), (0, false));
         }
+    }
+
+    #[test]
+    fn taphold_sprint_mode_toggles_run_on_tap_and_auto_taps_on_hold() {
+        let b = parse("MoveUp = W\nSprint = Shift\nSprintMode = taphold\nA = Shift, Enter\n").unwrap();
+        assert_eq!(b.sprint_mode, SprintMode::TapHold);
+        assert_eq!(click_sprint_keys(&b), vec![0x10, 0x0D]);
+
+        let mut sprint = Sprint::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let moving = [ks(b'W')];
+        let moving_shift = [ks(b'W'), ks(0xA0)];
+        let standing: [KeyState; 0] = [];
+        let mut step = |ms, keys: &[KeyState]| {
+            let held = |vk| key_held(keys, vk);
+            let (buttons, release) = sprint.sample(&b, held, true, at(ms));
+            let pad = eval_pad(
+                &b, held, keys, Seat::None, false, false, UiMode::None, PadState::default(),
+                buttons, [0.0; 2], GameplayControls { sprint_tap_release: release, ..Default::default() },
+            );
+            (buttons, release, pad.buttons)
+        };
+
+        // Walking without pressing Shift: no A.
+        assert_eq!(step(0, &moving), (0, false, 0));
+
+        // Short tap (< 220ms) while moving toggles continuous run (A held after release).
+        assert_eq!(step(10, &moving_shift), (A, false, A));
+        assert_eq!(step(100, &moving), (A, false, A));
+        assert_eq!(step(500, &moving), (A, false, A));
+
+        // Holding Shift while already running enters full-sprint auto-tap cadence at 220ms,
+        // suppressing the shared A = Shift during OFF gaps.
+        assert_eq!(step(600, &moving_shift), (A, false, A));
+        assert_eq!(step(820, &moving_shift), (0, true, 0));
+        assert_eq!(step(910, &moving_shift), (A, false, A));
+        assert_eq!(step(980, &moving_shift), (0, true, 0));
+        // Releasing Shift after a hold-sprint returns to the prior run toggle (still running).
+        assert_eq!(step(1000, &moving), (A, false, A));
+
+        // Another quick tap toggles run OFF back to walking.
+        assert_eq!(step(1100, &moving_shift), (A, false, A));
+        assert_eq!(step(1180, &moving), (0, false, 0));
+
+        // Holding Shift from walking sprints, then releasing returns to walking (does not toggle run on).
+        assert_eq!(step(1200, &moving_shift), (A, false, A));
+        assert_eq!(step(1420, &moving_shift), (0, true, 0));
+        assert_eq!(step(1510, &moving_shift), (A, false, A));
+        assert_eq!(step(1550, &moving), (0, false, 0));
+
+        // Toggled run resets when the player stops moving.
+        assert_eq!(step(1600, &moving_shift), (A, false, A));
+        assert_eq!(step(1680, &moving), (A, false, A));
+        assert_eq!(step(1700, &standing), (0, false, 0));
+        assert_eq!(step(1750, &moving), (0, false, 0));
     }
 
     #[test]

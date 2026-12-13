@@ -1272,5 +1272,6 @@ export default {
   "{0}/{1} Verified": "{0}/{1} 검증됨",
   "{0}/{1} runtimes verified": "런타임 {0}/{1} 검증됨",
   "−1 Level": "−1단계",
-  "−2 Levels": "−2단계"
+  "−2 Levels": "−2단계",
+  "Tap Run / Hold Sprint": "탭: 달리기 / 길게 누르기: 전력 질주",
 } satisfies Record<string, string>

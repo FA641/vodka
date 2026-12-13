@@ -212,6 +212,7 @@ fn normalize_sprint_mode(input: &str) -> Option<&'static str> {
         "hold" | "holdls" => Some("hold"),
         "tap" | "tapa" => Some("tap"),
         "holda" => Some("holda"),
+        "taphold" | "tap_hold" | "taprun" | "tap_run" => Some("taphold"),
         _ => None,
     }
 }
@@ -538,7 +539,7 @@ pub fn validate_and_normalize(mut b: Bindings) -> Result<Bindings> {
         "1:1 Aim sensitivity must be between 0.00005 and 0.05"
     );
     b.sprint_mode = normalize_sprint_mode(&b.sprint_mode)
-        .context("Sprint mode must be click, hold, tap, or holda")?
+        .context("Sprint mode must be click, hold, tap, holda, or taphold")?
         .to_owned();
     b.prompts = normalize_prompts(&b.prompts)
         .context("Prompts must be auto, keys, xbox, or playstation")?
@@ -996,5 +997,16 @@ mod tests {
         assert_eq!(parsed.keys["Focus"], vec!["Mouse4"]);
         // Single-key actions: the last row wins, `none` included.
         assert!(parse("Headlights = H\nHeadlights = none\n").unwrap().keys["Headlights"].is_empty());
+    }
+
+    #[test]
+    fn taphold_sprint_mode_parses_and_round_trips() {
+        for raw in ["taphold", "tap_hold", "taprun", "Tap_Run"] {
+            let parsed = parse(&format!("MoveUp = W\nSprint = Shift\nSprintMode = {raw}\n")).unwrap();
+            assert_eq!(parsed.sprint_mode, "taphold");
+            let saved = format_ini(&validate_and_normalize(parsed.clone()).unwrap());
+            assert!(saved.contains("\nSprintMode = taphold\n"), "{saved}");
+            assert_eq!(parse(&saved).unwrap().sprint_mode, "taphold");
+        }
     }
 }

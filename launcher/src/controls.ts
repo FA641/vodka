@@ -358,6 +358,7 @@ export interface KeybindGroupMeta {
 export const sprintModeOptions: SegmentedOption[] = [
   { value: 'tap', label: 'Tap A' },
   { value: 'holda', label: 'Hold A' },
+  { value: 'taphold', label: 'Tap Run / Hold Sprint' },
   { value: 'click', label: 'Click LS' },
   { value: 'hold', label: 'Hold LS' },
 ]
